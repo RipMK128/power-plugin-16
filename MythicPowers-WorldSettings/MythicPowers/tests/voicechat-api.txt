@@ -1,0 +1,62 @@
+// The few signatures of Simple Voice Chat's public interface that chat/VoiceHook uses, for the tests only. run.sh cuts this
+// file into Java files.
+//// de/maxhenkel/voicechat/api/BukkitVoicechatService.java
+package de.maxhenkel.voicechat.api;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface BukkitVoicechatService { void registerPlugin(VoicechatPlugin plugin); }
+//// de/maxhenkel/voicechat/api/Entity.java
+package de.maxhenkel.voicechat.api;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface Entity { UUID getUuid(); }
+//// de/maxhenkel/voicechat/api/ServerPlayer.java
+package de.maxhenkel.voicechat.api;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface ServerPlayer extends Entity { }
+//// de/maxhenkel/voicechat/api/VoicechatApi.java
+package de.maxhenkel.voicechat.api;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface VoicechatApi { OpusDecoder createDecoder(); double getVoiceChatDistance(); }
+//// de/maxhenkel/voicechat/api/VoicechatConnection.java
+package de.maxhenkel.voicechat.api;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface VoicechatConnection { boolean isInGroup(); boolean isConnected(); boolean isMuted(); boolean isDisabled(); boolean isInstalled(); ServerPlayer getPlayer(); }
+//// de/maxhenkel/voicechat/api/VoicechatPlugin.java
+package de.maxhenkel.voicechat.api;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface VoicechatPlugin { String getPluginId(); default void initialize(VoicechatApi api) { } default void registerEvents(EventRegistration registration) { } }
+//// de/maxhenkel/voicechat/api/VoicechatServerApi.java
+package de.maxhenkel.voicechat.api;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface VoicechatServerApi extends VoicechatApi { VoicechatConnection getConnectionOf(UUID player); }
+//// de/maxhenkel/voicechat/api/events/Event.java
+package de.maxhenkel.voicechat.api.events;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface Event { boolean isCancelled(); }
+//// de/maxhenkel/voicechat/api/events/EventRegistration.java
+package de.maxhenkel.voicechat.api.events;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface EventRegistration { <T extends Event> void registerEvent(Class<T> type, Consumer<T> what, int priority); default <T extends Event> void registerEvent(Class<T> type, Consumer<T> what) { registerEvent(type, what, 0); } }
+//// de/maxhenkel/voicechat/api/events/MicrophonePacketEvent.java
+package de.maxhenkel.voicechat.api.events;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface MicrophonePacketEvent extends PacketEvent<MicrophonePacket> { }
+//// de/maxhenkel/voicechat/api/events/PacketEvent.java
+package de.maxhenkel.voicechat.api.events;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface PacketEvent<T extends Packet> extends ServerEvent { T getPacket(); VoicechatConnection getReceiverConnection(); VoicechatConnection getSenderConnection(); }
+//// de/maxhenkel/voicechat/api/events/ServerEvent.java
+package de.maxhenkel.voicechat.api.events;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface ServerEvent extends Event { VoicechatServerApi getVoicechat(); }
+//// de/maxhenkel/voicechat/api/opus/OpusDecoder.java
+package de.maxhenkel.voicechat.api.opus;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface OpusDecoder { short[] decode(byte[] data); short[][] decode(byte[] input, int frames); void resetState(); boolean isClosed(); void close(); }
+//// de/maxhenkel/voicechat/api/packets/MicrophonePacket.java
+package de.maxhenkel.voicechat.api.packets;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface MicrophonePacket extends Packet { byte[] getOpusEncodedData(); }
+//// de/maxhenkel/voicechat/api/packets/Packet.java
+package de.maxhenkel.voicechat.api.packets;
+import java.util.*; import java.util.function.*; import de.maxhenkel.voicechat.api.*; import de.maxhenkel.voicechat.api.events.*; import de.maxhenkel.voicechat.api.packets.*; import de.maxhenkel.voicechat.api.opus.*;
+public interface Packet { }

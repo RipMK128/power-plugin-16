@@ -1,0 +1,30 @@
+name: MythicPowers
+version: '2.5.0'
+main: com.mythicpowers.MythicPowers
+api-version: '1.21'
+description: Roll one of 50 mythic powers, each with 2 abilities, an ultimate, its own 3D orb, fully custom visual effects, its own sounds and a character of its own to talk to. Plays on every Java version (with ViaVersion) and on Bedrock (with Geyser).
+authors: [MythicPowers]
+# Load after Multiverse-Core so its worlds exist when MythicPowers starts, after Geyser and Floodgate, which say who
+# plays on Bedrock, and after ViaVersion, which says which Java version each player has (MythicPowers adapts its keys,
+# icons, effects and roll to their game). After voicechat too, which is Simple Voice Chat: with it, powers hear their
+# player's voice (2.5.0). Works fine without any of them.
+softdepend: [Multiverse-Core, Geyser-Spigot, floodgate, ViaVersion, voicechat]
+
+commands:
+  power:
+    description: Open your power menu and manage powers.
+    usage: /power [help|info|list|cast|choose|keybinds|trust|untrust|trusted|hud|pack|version|roll|recipe|stats|top|chat|reroll|set|reset|resetcd|resetpicks|kills|reload|settings|givecard|config|plugin]
+    aliases: [powers, mythic, mp]
+  # 2.3.0: talking to your power. If another plugin on the server has a /chat too, /power chat and /powerchat always work.
+  chat:
+    description: Talk to your power. Every power has its own character, and the rarer it is, the prouder.
+    usage: /chat <power> <message>  or  /chat mic [on|off]
+    aliases: [powerchat, pchat]
+
+permissions:
+  mythicpowers.use:
+    description: Use powers and the power menu.
+    default: true
+  mythicpowers.admin:
+    description: Reroll, set and reset powers, reload config, turn powers on/off per world or for the whole server (/power plugin).
+    default: op

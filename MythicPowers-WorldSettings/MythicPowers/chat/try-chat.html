@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  Talk to the powers without a server (2.3.0). Open this file in a browser.
+
+  It reads the same text files as the plugin (src/main/resources/chat) and finds its answers in the same way: "brain" below is
+  chat/Brain.java and "Talk" is chat/Talk.java, written again in JavaScript. Whoever changes one of them has to change the
+  other one too. At the bottom it lists mistakes it finds in the text files.
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talk to the powers</title>
+<style>
+  :root { --power: #ff5a00; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #121016; color: #e6e2ee; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  p { margin: 0; color: #a9a2b8; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  select, input[type=text], button { font: inherit; color: inherit; background: #1e1a26; border: 1px solid #3a3347; border-radius: 6px; padding: 9px 12px; }
+  select { min-width: 190px; }
+  button { cursor: pointer; }
+  button:hover, button:focus-visible, select:focus-visible, input:focus-visible { border-color: var(--power); outline: none; }
+  #log { height: 46vh; min-height: 260px; overflow-y: auto; background: #18151e; border: 1px solid #2c2736; border-radius: 8px; padding: 14px 16px; }
+  #log div { margin: 0 0 8px; overflow-wrap: anywhere; }
+  .me { color: #8f889f; }
+  .name { font-weight: 700; }
+  .does { color: #9a93a8; font-style: italic; }
+  .fact { color: #ffd84a; }
+  form { display: flex; gap: 10px; }
+  form input { flex: 1; min-width: 0; }
+  #tries button { padding: 4px 11px; font-size: .9rem; }
+  #pride { letter-spacing: 2px; color: var(--power); }
+  #problems { color: #ff9c8a; white-space: pre-wrap; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Talk to the powers</h1>
+  <p>This is a preview, not your server. Pick a power: it says what it says in the game to a player who has just got it. Then talk to it, like with <b>/chat</b>. Your kills, keys and cooldowns are made up here.</p>
+  <div class="row">
+    <select id="power" aria-label="Power"></select>
+    <span id="pride" title="Pride"></span>
+    <span id="nature"></span>
+  </div>
+  <div id="log" aria-live="polite"><div id="empty">The powers are silent here: this page can't read the text files next to it. Open it from its folder (MythicPowers/chat) in a normal browser, like Chrome or Edge.</div></div>
+  <form id="form">
+    <input type="text" id="text" maxlength="200" autocomplete="off" placeholder="Say something" aria-label="Your message">
+    <button>Send</button>
+  </form>
+  <div class="row" id="tries"></div>
+  <label class="row"><input type="checkbox" id="all"> Let one power of every rarity speak, to hear how the pride grows</label>
+  <div id="problems"></div>
+</main>
+
+<script>
+'use strict';
+// ---------------------------------------------------------------- the text files (Lines.java)
+const sections = new Map();
+const badLines = [];
+function CHAT(text) {
+  let section = null, topic = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim() || line.startsWith('#')) continue;
+    if (line.startsWith('==')) {
+      const name = line.slice(2).trim().toLowerCase();
+      if (!sections.has(name)) sections.set(name, new Map());
+      section = sections.get(name);
+      topic = null;
+      continue;
+    }
+    let rest = line;
+    if (!/^\s/.test(line)) {
+      const m = /^(!?[a-z0-9-]+):(.*)$/.exec(line);
+      if (!section || !m) { badLines.push(line); topic = null; continue; }
+      if (section.has(m[1])) badLines.push('twice in one section: ' + m[1] + ': ' + m[2].slice(0, 50));
+      else section.set(m[1], []);
+      topic = section.get(m[1]);
+      rest = m[2];
+    }
+    if (!topic) { badLines.push(line); continue; }
+    for (const entry of rest.trim().split(' | ')) if (entry.trim()) topic.push(entry.trim());
+  }
+}
+const lines = (section, topic) => (sections.get(section) || new Map()).get(topic) || [];
+const has = (section, topic) => lines(section, topic).length > 0;
+</script>
+<script src="../src/main/resources/chat/words.js"></script>
+<script src="../src/main/resources/chat/facts.js"></script>
+<script src="../src/main/resources/chat/first-words.js"></script>
+<script src="../src/main/resources/chat/common.js"></script>
+<script src="../src/main/resources/chat/rare.js"></script>
+<script src="../src/main/resources/chat/epic.js"></script>
+<script src="../src/main/resources/chat/legendary.js"></script>
+<script src="../src/main/resources/chat/mythic.js"></script>
+<script src="../src/main/resources/chat/voidborn.js"></script>
+<script>
+'use strict';
+// ---------------------------------------------------------------- the powers: name, sign, colour and its three abilities
+const RANKS = ['common', 'rare', 'epic', 'legendary', 'mythic', 'voidborn'];
+const LABELS = ['Common', 'Rare', 'Epic', 'Legendary', 'Mythic', 'VoidBorn'];
+const POWERS = [
+  [['Ember', '♨', 'ff5a00', "Scorch Beam|Firebreath|Magma Rain"], ['Glacier', '❄', 'a8e6ff', "Hailstone|Cold Snap|Deep Freeze"],
+   ['Tremor', '▲', 'c2a27a', "Stone Bulwark|Groundbreaker|Titan Pillar"], ['Zephyr', '༄', 'e8fff7', "Slipstream|Air Razor|Hurricane"],
+   ['Bramble', '❦', '5dbb63', "Rootbreaker|Vine Lash|Overgrowth"], ['Torrent', '♒', '1e88e5', "Hydro Jet|Crashing Wave|Maelstrom"],
+   ['Spore', '⁂', 'd84343', "Puffball|Mushroom Ring|Fungal Bloom"], ['Hive', '⬡', 'ffc107', "Bee Swarm|Honey Trap|Queen's Wrath"],
+   ['Forge', '⚒', 'ff6d00', "Anvil Drop|Spark Shower|Molten Rain"], ['Reef', '⚓', 'ff6f91', "Coral Wall|Jellyfish|Living Reef"],
+   ['Crow', 'ᛉ', '8f7fc0', "Feather Storm|Raven's Mark|The Murder"]],
+  [['Wraith', '◐', '9a9ac0', "Hollow Twin|Veil Strike|Ghost Waltz"], ['Vampire', '✚', 'e0304a', "Bloodletting|Bite Mark|Bloodfeast"],
+   ['Geode', '❖', 'e58cff', "Shard Trail|Prism Wall|Amethyst Tomb"], ['Miasma', '☣', 'a4d233', "Plague Darts|Gas Bomb|Pandemic"],
+   ['Volt', '☇', '00e5ff', "Arc Bolt|Spark Step|Tesla Tower"], ['Lodestone', '∩', 'e53935', "Magnet Pull|Repulse|Polarity"],
+   ['Puppeteer', '♟', 'd84a4a', "Puppet String|Marionette Swap|Grand Finale"], ['Sandman', '☁', 'ffd180', "Dream Dust|Drowsy Step|Lullaby"],
+   ['Wisp', '☼', '7cf7ff', "Wisp Lights|False Light|Marsh Lantern"], ['Ooze', '◒', '76ff03', "Belly Flop|Slime Spit|Mitosis"]],
+  [['Seraph', '✦', 'fff3b0', "Dawnbreak|Sanctuary|Choir of Spears"], ['Nightfall', '☽', 'd8405a', "Crimson Sickle|Night Leash|Scarlet Moon"],
+   ['Graviton', '⊗', 'a45cff', "Crater Drop|Gravity Snare|Collapsar"], ['Grimoire', 'ᚨ', '8f5cff', "Rune Darts|Binding Glyph|Final Chapter"],
+   ['Echo', '♫', '139b9e', "Sonic Boom|Shriek|Resonance"], ['Alchemist', '⚗', 'e040fb', "Acid Flask|Quicksilver|Grand Transmutation"],
+   ['Valkyrie', '⚜', 'e0e7ff', "Spear of Light|Valkyrie's Dive|Ride of the Valkyries"], ['Siren', '♬', '4dd0e1', "Enchanting Note|Singing Tide|Song of the Deep"],
+   ['Minotaur', '♉', 'd0503f', "Gore|Labyrinth Wall|Stampede"], ['Wendigo', 'Ψ', 'b3e5fc', "Frozen Claws|Hungry Bite|Whiteout"],
+   ['Clockwork', '⚙', 'd4a017', "Cog Shot|Wind-up Mine|Gear Turret"]],
+  [['Cipher', '∅', 'f2f2f2', "Redact|White Noise|Zero Field"], ['Ashborn', '❂', 'ff7b00', "Cinder Flight|Pyre Dive|Ashen Sky"],
+   ['Tengu', '⚔', 'a9b8ff', "Wing Slash|Feather Fan|Storm Torii"], ['Drakon', '⧫', 'b04fc4', "Dragon's Breath|Wingbeat|End's Fury"],
+   ['Reaper', '☠', 'cfd8dc', "Soul Scythe|Reaping Sweep|Graveyard"], ['Leviathan', '♆', '2f93d0', "Tidal Crush|Abyssal Jaws|Drowning Depths"],
+   ['Cerberus', '∴', 'ff3d00', "Triple Breath|Hellhound Lunge|Gates of Hell"], ['Gryphon', '♛', 'ffc857', "Talon Dive|Feather Blades|King of the Skies"],
+   ['Behemoth', '⛰', 'b08d80', "Boulder Toss|Earthshaker|World Breaker"], ['Manticore', '♏', 'e0602f', "Spine Volley|Tail Lance|Hail of Spines"]],
+  [['Starfall', '⚡', 'ffd21f', "Skybrand|Meteor Mace|Heavenfall"], ['Pandora', '✺', 'ff1f5a', "Jinx Chain|Wild Tide|The Box Opens"],
+   ['Aeon', '⌛', 'ffc857', "Time Needle|Backtrack|Frozen Hour"], ['Odinson', 'ᚦ', '7ec8ff', "Thunder Throw|Bifrost Leap|Ragnarök"],
+   ['Fenrir', 'ᚠ', '9ea7b8', "Pounce|Savage Bite|Broken Chains"], ['Djinn', '⚱', 'ffc94d', "Puff of Smoke|Twist of Fate|Sandstorm"]],
+  [['Void', '◈', '9a5cff', "Spear of Nothing|Starless Step|Devourer of Stars"], ['Eclipse', '◉', 'ff8a1f', "Burning Gaze|Moon's Maw|Dying Star"]],
+].flatMap((list, rank) => list.map(([name, sign, colour, abilities]) =>
+  ({ name, id: name.toLowerCase(), sign, colour: '#' + colour, abilities: abilities.split('|'), rank, rarity: RANKS[rank] })));
+const powerOf = new Map(POWERS.map(p => [p.id, p]));
+
+const chance = share => Math.random() < share;
+const any = list => list[Math.floor(Math.random() * list.length)];
+const capital = text => text ? text[0].toUpperCase() + text.slice(1) : text;
+
+// ---------------------------------------------------------------- what a message is about (Brain.java)
+const NUMBERS = { 1: 1, one: 1, first: 1, '1st': 1, 2: 2, two: 2, second: 2, '2nd': 2, 3: 3, three: 3, third: 3, '3rd': 3 };
+const numberOf = w => Object.hasOwn(NUMBERS, w) ? NUMBERS[w] : 0;
+const ASKING = new Set(('who whos what whats why when whens where wheres how hows which do does did is are am can could will would '
+  + 'should have has').split(' '));
+const COMPARING = new Set('or vs versus than better stronger cooler faster scarier best strongest win wins beat beats'.split(' '));
+const GAP = 3, NO = -1000000;
+
+const brain = (() => {
+  const rules = [], meant = new Map(), joined = new Map(), dropped = new Set(), known = new Set(), beginnings = [];
+  const pieces = entry => entry.split(' ').map(part => {
+    if (part === '*') return { any: [], start: false, end: false };
+    const start = part.startsWith('^'), end = part.endsWith('$');
+    const words = part.slice(start ? 1 : 0, part.length - (end ? 1 : 0)).split('/');
+    for (const w of words) {
+      if (w.startsWith('<')) continue;
+      if (w.endsWith('~')) beginnings.push(w.slice(0, -1)); else known.add(w);
+    }
+    return { any: words, start, end };
+  });
+  for (const [key, entries] of sections.get('words') || []) {
+    const always = key.startsWith('!'), topic = always ? key.slice(1) : key;
+    for (const entry of entries) rules.push({ topic, always, pieces: pieces(entry), entry });
+  }
+  for (const [word, entries] of sections.get('short') || []) {
+    for (const entry of entries) {
+      entry.split(' ').forEach(w => known.add(w));
+      if (word === 'drop') dropped.add(entry);
+      else if (word === 'known') continue;
+      else if (entry.includes(' ')) joined.set(entry, word);
+      else meant.set(entry, word);
+    }
+    if (word !== 'drop' && word !== 'known') known.add(word);
+  }
+  Object.keys(NUMBERS).filter(w => !/\d[a-z]/.test(w)).forEach(w => known.add(w));
+  POWERS.forEach(p => known.add(p.id));
+
+  const isKnown = w => known.has(w) || beginnings.some(b => w.startsWith(b));
+  const bare = name => name.toLowerCase().replace(/^[^a-z0-9_]+|[^a-z0-9_]+$/g, '');
+
+  function oneLetter(a, b) {
+    const longer = Math.max(a.length, b.length), shorter = Math.min(a.length, b.length);
+    if (longer - shorter > 1) return false;
+    let front = 0, back = 0;
+    while (front < shorter && a[front] === b[front]) front++;
+    while (back < shorter - front && a[a.length - 1 - back] === b[b.length - 1 - back]) back++;
+    return front + back >= longer - 1;
+  }
+  function near(w) {
+    if (w.length < 4) return w;
+    for (let i = 0; i + 1 < w.length; i++) {
+      const x = w.slice(0, i) + w[i + 1] + w[i] + w.slice(i + 2);
+      if (known.has(x)) return x;
+    }
+    if (w.length < 6) return w;
+    for (const x of known) if (x.length >= 5 && x[0] === w[0] && oneLetter(w, x)) return x;
+    return w;
+  }
+  function meaning(w) {
+    const two = w.replace(/([a-z])\1{2,}/g, '$1$1'), one = w.replace(/([a-z])\1+/g, '$1');
+    const is = isKnown(w) ? w : isKnown(two) ? two : isKnown(one) ? one : near(two);
+    return meant.get(is) ?? is;
+  }
+  function words(raw, players) {
+    const text = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replaceAll('<3', ' ily ').replaceAll('\u2764', ' ily ').replaceAll('\ud83d\ude02', ' lol ').replaceAll('\ud83e\udd23', ' lol ')
+      .replace(/(^|\s)[:;=]-?[)d]+(?=\s|$)/g, ' lol ').replace(/[:=]'?-?\(+/g, ' im sad ');
+    const out = [];
+    for (const chunk of text.split(/\s+/)) {
+      const name = bare(chunk).replace(/['\u2019]s$/, '');
+      if (name && players.has(name) && !isKnown(name)) { out.push('@' + name); continue; }
+      for (const w of chunk.replace(/['\u2019`\u00b4]/g, '').split(/[^a-z0-9]+/)) if (w) out.push(meaning(w));
+    }
+    return out;
+  }
+  function join(list) {
+    const out = [];
+    for (let i = 0; i < list.length;) {
+      let one = list[i], used = 1;
+      for (let n = 3; n >= 2; n--) {
+        if (i + n > list.length) continue;
+        const together = joined.get(list.slice(i, i + n).join(' '));
+        if (together === undefined) continue;
+        one = together; used = n;
+        break;
+      }
+      out.push(one);
+      i += used;
+    }
+    return out;
+  }
+  function fitsWord(wanted, word) {
+    if (wanted === '<power>') return powerOf.has(word) ? 30 : 0;
+    if (wanted === '<player>') return word.startsWith('@') ? 16 : 0;
+    if (wanted === '<number>') return numberOf(word) ? 14 : 0;
+    if (!wanted.endsWith('~')) return wanted === word ? 10 + word.length : 0;
+    return word.startsWith(wanted.slice(0, -1)) ? 9 + wanted.length : 0;
+  }
+  function fitsFrom(list, i, said, at) {
+    if (i === list.length) return 0;
+    const piece = list[i];
+    if (!piece.any.length) {
+      let best = NO;
+      for (let skip = 0; skip <= GAP; skip++) best = Math.max(best, fitsFrom(list, i + 1, said, at + skip) - skip);
+      return best;
+    }
+    if (at >= said.length || piece.start && at > 0 || piece.end && at < said.length - 1) return NO;
+    let score = 0;
+    for (const w of piece.any) score = Math.max(score, fitsWord(w, said[at]));
+    if (!score) return NO;
+    const rest = fitsFrom(list, i + 1, said, at + 1);
+    return rest < 0 ? NO : score + rest + (piece.start ? 1 : 0) + (piece.end ? 1 : 0);
+  }
+  function fits(rule, said) {
+    let best = NO;
+    const last = rule.pieces[0].start ? 0 : said.length - 1;
+    for (let from = 0; from <= last; from++) best = Math.max(best, fitsFrom(rule.pieces, 0, said, from));
+    return best > 0 && rule.always ? best + 1000 : best;
+  }
+  function listen(raw, self, players, abilities) {
+    const said = words(raw, players);
+    let slot = 0;
+    abilities.forEach((ability, i) => {
+      const name = words(ability, new Set());
+      if (!slot && name.length && said.some((_, at) => name.every((w, k) => said[at + k] === w))) slot = i + 1;
+    });
+    let kept = said.filter(w => !dropped.has(w));
+    if (!kept.length) kept = said;
+    const power = kept.find(w => powerOf.has(w) && w !== self) ?? null;
+    const player = kept.find(w => w.startsWith('@'))?.slice(1) ?? null;
+    const number = numberOf(kept.find(w => numberOf(w)) ?? '');
+    const others = (' ' + kept.join(' ') + ' ').replaceAll(' do you think ', ' ');
+    const rivals = !kept.includes(self) && !others.includes(' you ') && !others.includes(' your ') && kept.some(w => COMPARING.has(w))
+      ? [...new Set(kept.filter(w => powerOf.has(w)))] : [];
+    const ways = kept.includes(self)
+      ? [kept.filter(w => w !== self), ...['you', 'your'].map(as => kept.map(w => w === self ? as : w))] : [kept];
+    let first = null, topic = null, best = 0, share = 0, by = null;
+    for (const way of ways) {
+      const list = join(way), all = list.reduce((sum, w) => sum + 10 + w.length, 0);
+      first ??= list;
+      for (const rule of rules) {
+        const score = fits(rule, list);
+        if (score > best) { best = score; topic = rule.topic; share = Math.min(1, score / all); by = rule.entry; }
+      }
+    }
+    return { topic: first.length ? topic : null, score: best, power, rivals, player, number, slot, please: kept.includes('please'),
+      question: raw.includes('?') || first.length > 0 && ASKING.has(first[0]), empty: !first.length, share, by, first };
+  }
+  return { rules, meant, joined, dropped, known, words, join, listen, bare };
+})();
+
+// ---------------------------------------------------------------- one conversation (Talk.java)
+const PATIENCE = [5, 4, 3, 3, 2, 2], SORRIES = [1, 1, 1, 2, 2, 3], CALM_AFTER = 600000;
+const set = text => new Set(text.split(' '));
+const FACTS = set('abilities ability cooldown passive keys kills streak stats mastery unlock healthy time weather where coin dice maths pick hear');
+const SERIOUS = set('care harsh nope outside');
+const AGAIN = set('joke roast story secret sing talk advice motivate coin dice');
+const FAVOURS = set('joke story secret sing');
+const AGREE = set('yes ok more please really why wow');
+const COMPARED = set('strongest versus power');
+const KIND = set('praise thanks love hug sorry friend');
+const OWN = { you: 'friend', sound: '*hums*', thing: 'a good fight', bad: 'a boring day', do: 'win this', home: 'a place without a name' };
+const NO_NAMES = set('a an the when if what later back that this it by your my not maybe crazy now tomorrow again tonight soon on at in '
+  + 'for with names whatever something stupid like so too and or please out');
+const TITLES = set('king queen master lord boss god goddess sir daddy lady emperor majesty highness owner chief captain prince princess');
+const NOT_CALLING = set("dont don't never stop u they people he she everyone always to not friends who ever");
+const CALLING = set('can could will would if should please');
+const SUM = /^(?:(?:hey|ok|so|and|whats|what's|what is|how much is|calculate|calc|solve)\s+)*(-?\d{1,9}(?:\.\d{1,4})?)\s*(\+|-|\*|x|\u00d7|\/|\u00f7|plus|minus|times|divided by|multiplied by)\s*(-?\d{1,9}(?:\.\d{1,4})?)\s*(?:=|equals)?\s*\??$/;
+const LEAD = /^.*\b(?:should i|should we|shall i|shall we|would you rather|do you prefer|do you like|better|prefer|pick|choose|do i|do we|is it|between|would win|stronger|cooler|faster|scarier)\b[:,]?\s*/i;
+const PEOPLE = set('me you u i us we him her them myself yourself');
+
+function foreign(raw) {
+  const letters = [...raw.normalize('NFD')].filter(c => /\p{L}/u.test(c));
+  return letters.length > 0 && letters.filter(c => c.codePointAt(0) < 0x250).length * 2 < letters.length;
+}
+function calledIn(raw) {
+  const m = /^(.*?)(?<![\p{L}\p{N}_])(call me|my name is|my name's|my names)\s+([\p{L}\p{N}_]+)/iu.exec(raw);
+  if (!m) return null;
+  const name = m[3];
+  if (name.length < 2 || name.length > 16 || NO_NAMES.has(name.toLowerCase())) return null;
+  if (m[2].toLowerCase() === 'call me') {
+    const before = m[1].toLowerCase().replaceAll('\u2019', "'").replace(/[^a-z']+/g, ' ').trim().split(' ');
+    const one = before.at(-1), two = before.length > 1 ? before.at(-2) : '';
+    if (NOT_CALLING.has(one) || one === 'you' && !CALLING.has(two)) return null;
+  }
+  return capital(name);
+}
+function sumIn(raw) {
+  const m = SUM.exec(raw.trim().toLowerCase());
+  if (!m) return null;
+  const a = Number(m[1]), b = Number(m[3]);
+  let sum;
+  if (m[2] === '+' || m[2] === 'plus') sum = a + b;
+  else if (m[2] === '-' || m[2] === 'minus') sum = a - b;
+  else if (m[2] === '/' || m[2] === '\u00f7' || m[2] === 'divided by') { if (b === 0) return ''; sum = a / b; }
+  else sum = a * b;
+  return String(Math.round(sum * 100) / 100 + 0);
+}
+function pickIn(raw, question) {
+  const text = raw.replace(/[?!.\s]+$/, '');
+  const or = text.toLowerCase().lastIndexOf(' or ');
+  if (or < 1 || or + 4 >= text.length) return null;
+  const before = text.slice(0, or), left = before.replace(LEAD, '');
+  if (!question && left === before && text.split(/\s+/).length > 5) return null;
+  const all = [...left.split(','), text.slice(or + 4)].map(s => s.trim()).filter(Boolean);
+  if (all.length < 2 || all.some(one => one.length > 40 || one.split(/\s+/).length > 6 || PEOPLE.has(one.toLowerCase()))) return null;
+  return capital(any(all));
+}
+function shuffled(list) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const k = Math.floor(Math.random() * (i + 1));
+    [out[i], out[k]] = [out[k], out[i]];
+  }
+  return out;
+}
+
+class Talk {
+  constructor(self) {
+    this.power = powerOf.get(self);
+    this.self = self;
+    this.rarity = this.power.rarity;
+    this.rank = this.power.rank;
+    this.unsaid = new Map();
+    this.lastLine = new Map();
+    this.told = new Set();
+    this.askedAt = -1e9;
+    this.knock = 0;
+    this.voiced = false;
+    this.last = this.offered = this.wanted = this.nick = null;
+    this.calm();
+  }
+  mood(now) { this.cool(now); return this.sulking ? 2 : this.anger >= 1 ? 1 : 0; }
+
+  answer(raw, facts, now) {
+    this.cool(now);
+    if (foreign(raw)) return this.say('foreign');
+    const heard = brain.listen(raw, this.self, new Set(facts.players().keys()), facts.abilities());
+    let topic = heard.topic;
+    if (SERIOUS.has(topic)) {
+      this.offered = this.wanted = null;
+      this.knock = 0;
+      return this.say(topic);
+    }
+    if (this.sulking && topic !== 'sad' && topic !== 'scared') {
+      if (topic !== 'sorry') return this.say('sulk');
+      this.sorries++;
+      if (this.sorries < SORRIES[this.rank]) return this.say(has(this.rarity, 'sorryno') ? 'sorryno' : 'sulk');
+      this.calm();
+      return this.say('forgive');
+    }
+    if (this.knock === 1) {
+      this.knock = 2;
+      const who = raw.replace(/[?!.\s]+$/, '').trim();
+      return this.finish('knock', '{Who} who?', { who: who.length <= 40 ? who : who.slice(0, 40).trim() + '...' }, 0);
+    }
+    if (this.knock === 2) { this.knock = 0; return this.say('punch'); }
+
+    const was = this.offered;
+    this.offered = null;
+    if (was) {
+      if (AGREE.has(topic)) return this.say(was);
+      if (topic === 'no') return this.say('no');
+      if (was === 'story' && topic !== 'story' && this.last?.topic === 'story') this.again('story');
+    }
+    const favour = this.wanted;
+    this.wanted = null;
+    if (favour && heard.please) return this.say(favour);
+
+    const called = calledIn(raw);
+    if (called) {
+      if (TITLES.has(called.toLowerCase())) return this.say('obey');
+      this.nick = called;
+      return this.say('callme', { name: called });
+    }
+    const sum = sumIn(raw);
+    if (sum !== null) return sum === '' ? this.say('zero') : this.fact('maths', 'maths', { answer: sum }, 0);
+
+    let slot = heard.slot;
+    if (slot > 0 && topic !== 'cooldown') topic = 'ability';
+    else if (topic === 'ability') slot = heard.number;
+    else if (topic === 'ultimate') { topic = 'ability'; slot = 3; }
+    if (topic === 'ability' && slot === 0) topic = 'abilities';
+
+    if (heard.rivals.length > 1 && (!topic || COMPARED.has(topic))) {
+      const best = shuffled(heard.rivals).reduce((a, b) => powerOf.get(b).rank > powerOf.get(a).rank ? b : a);
+      return this.fact('pick', 'pick', { pick: powerOf.get(best).name }, 0);
+    }
+    if (topic === 'strongest' && heard.player) topic = 'target';
+    if (!topic || heard.score < 28 && slot === 0 || topic === 'strongest' && !heard.power) {
+      const pick = pickIn(raw, heard.question);
+      if (pick) return this.fact('pick', 'pick', { pick }, 0);
+    }
+    if (!topic) return this.say(heard.empty && !/^[?!.\s]*\?[?!.\s]*$/.test(raw) ? 'poke' : heard.question ? 'huhq' : 'huh');
+
+    if (topic === 'repeat') {
+      if (!this.last) return this.say('huhq');
+      this.offered = was;
+      return this.last;
+    }
+    if (topic === 'more' && this.last && AGAIN.has(this.last.topic)) topic = this.last.topic;
+    if (topic === 'knock') this.knock = 1;
+    this.feel(topic, facts, now);
+
+    if (FAVOURS.has(topic) && !heard.please && facts.moods() && has(this.rarity, 'askplease')
+        && now - this.askedAt > 180000 && chance(0.4)) {
+      this.askedAt = now;
+      this.wanted = topic;
+      return this.say('askplease');
+    }
+    if (topic === 'power') return heard.power ? this.other(heard.power) : this.say('huhq');
+    if (topic === 'versus') return heard.power ? this.say('versus', { other: powerOf.get(heard.power).name }) : this.say('strong');
+    if (topic === 'target') {
+      const name = heard.player ? facts.players().get(heard.player) : null;
+      return name ? this.say('target', { target: name }) : this.say('huhq');
+    }
+    if (FACTS.has(topic)) {
+      const more = topic === 'dice' ? { dice: String(1 + Math.floor(Math.random() * 6)) } : {};
+      return this.fact(topic, facts.now(topic, slot), more, slot);
+    }
+    return this.say(topic);
+  }
+  voice() {
+    if (this.voiced) return null;
+    this.voiced = true;
+    const line = this.next('voice');
+    if (line === null) return null;
+    const before = this.last, a = this.finish('voice', line, {}, 0);
+    this.last = before;
+    return a;
+  }
+  poke(now) { this.cool(now); return this.say(this.sulking ? 'sulk' : 'poke'); }
+  stranger() { return this.say('notyours'); }
+  meet(before, heard) {
+    this.calm();
+    this.wanted = null;
+    this.knock = 0;
+    const all = [this.fresh(this.rarity, 'meet', heard)];
+    let words = {};
+    if (before && powerOf.has(before)) {
+      const it = powerOf.get(before);
+      words = { other: it.name, otherrarity: LABELS[it.rank] };
+      all.push(this.fresh(this.rarity, it.rank > this.rank ? 'meetmore' : it.rank < this.rank ? 'meetless' : 'meetequal', heard));
+    }
+    all.push(this.fresh(this.self, 'meet', heard));
+    const out = [];
+    for (const line of all) {
+      if (line === null) continue;
+      for (const part of line.split(' // ')) {
+        this.offered = null;
+        out.push(this.finish('meet', part, words, 0));
+      }
+    }
+    return out;
+  }
+  fresh(section, topic, heard) {
+    const some = lines(section, topic);
+    if (!some.length) return null;
+    let left = some.filter(line => !heard.has(line));
+    if (!left.length) {
+      some.forEach(line => heard.delete(line));
+      left = some;
+    }
+    const line = any(left);
+    heard.add(line);
+    return line;
+  }
+
+  other(id) {
+    const it = powerOf.get(id), words = { other: it.name, otherrarity: LABELS[it.rank] }, about = 'about-' + id;
+    if (has(this.self, about) && !this.told.has(about)) {
+      this.told.add(about);
+      return this.finish('power', this.next(about), words, 0);
+    }
+    let key = it.rank > this.rank ? 'above' : it.rank < this.rank ? 'below' : 'equal';
+    if (!has(this.rarity, key) || chance(0.2)) key = 'power';
+    const line = this.next(key);
+    return line === null ? this.say('huh') : this.finish('power', line, words, 0);
+  }
+  fact(topic, key, words, slot) {
+    if (has(this.self, topic) && !this.told.has(topic)) {
+      this.told.add(topic);
+      return this.finish(topic, this.next(topic), words, slot);
+    }
+    let line = this.next(key);
+    if (line === null) return this.say('huhq');
+    if (key !== 'healthlow' && chance(0.6)) {
+      const open = this.next('open');
+      if (open !== null) line = open + ' ' + line;
+    }
+    return this.finish(topic, line, words, slot);
+  }
+  say(topic, words = {}, slot = 0) {
+    return this.finish(topic, this.next(topic) ?? this.next('huh') ?? '...', words, slot);
+  }
+  finish(topic, line, words, slot) {
+    const m = /\s*\[([a-z]+)]$/.exec(line);
+    if (m) {
+      this.offered = m[1];
+      line = line.slice(0, m.index);
+    }
+    line = line.replace(/\{([A-Za-z0-9]+)}/g, (blank, key) => {
+      const low = key.toLowerCase();
+      if (!Object.hasOwn(OWN, low)) return blank;
+      const some = lines(this.self, low), fill = some.length ? any(some) : OWN[low];
+      return key === low ? fill : capital(fill);
+    });
+    return this.last = { topic, line, words, slot, offer: this.offered !== null };
+  }
+  next(topic) {
+    let left = this.unsaid.get(topic);
+    if (!left || !left.length) {
+      left = [this.self, this.rarity, 'all'].flatMap(s => topic === 'story' ? lines(s, topic) : shuffled(lines(s, topic)));
+      if (!left.length) return null;
+      if (left.length > 1 && left[0] === this.lastLine.get(topic)) left.push(left.shift());
+      this.unsaid.set(topic, left);
+    }
+    const line = left.shift();
+    this.lastLine.set(topic, line);
+    return line;
+  }
+  again(topic) {
+    const left = this.unsaid.get(topic), line = this.lastLine.get(topic);
+    if (left && line) left.unshift(line);
+  }
+  feel(topic, facts, now) {
+    if (!facts.moods()) this.calm();
+    else if (topic === 'insult' || topic === 'quiet') {
+      this.anger += topic === 'insult' ? 1 : 0.5;
+      this.angryAt = now;
+      if (this.anger >= PATIENCE[this.rank]) { this.sulking = true; this.sorries = 0; }
+    } else if (topic === 'sorry') this.anger = 0;
+    else if (KIND.has(topic)) this.anger = Math.max(0, this.anger - 1);
+  }
+  cool(now) { if (this.anger > 0 && now - this.angryAt > CALM_AFTER) this.calm(); }
+  calm() { this.anger = 0; this.sorries = 0; this.sulking = false; }
+}
+</script>
+<script src="try-chat.js"></script>
+</body>
+</html>
